@@ -10,8 +10,13 @@ import { bundle } from "@remotion/bundler";
 import { renderStill, renderMedia, selectComposition } from "@remotion/renderer";
 import { spawnSync } from "node:child_process"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const [proj, mode, ...only] = process.argv.slice(2);
+let [proj, mode, ...only] = process.argv.slice(2);
 if (!proj || !["stills", "videos"].includes(mode)) { console.error("用法：node render.mjs <项目目录> stills|videos [编号...]"); process.exit(1); }
+// 项目可以写绝对路径、相对当前目录或相对仓库根目录的路径，也可以只写编号（P001）
+const ROOT = path.join(HERE, "../.."), hit = [path.resolve(proj), path.resolve(ROOT, proj)].find((p) => fs.existsSync(path.join(p, "项目.json")));
+const found = hit ? null : spawnSync("python3", ["-c", "import sys; sys.path.insert(0, sys.argv[1]); import 步骤; print(步骤.find(sys.argv[2]))", path.join(HERE, "../项目"), proj], { encoding: "utf8" });
+if (found?.status) { console.error(found.stderr.trim()); process.exit(1); }
+proj = hit || found.stdout.trim();
 const CH = process.env.CHROME || undefined;   // 不设就用 Remotion 自带的无头浏览器（第一次渲染会自动下载）
 const g = spawnSync("python3", [path.join(HERE, "../项目/步骤.py"), proj, "--关", mode === "videos" ? "8" : "6"], { stdio: "inherit" }); if (g.status) process.exit(1);   // 总纲关卡：前面漏步就不渲染
 const SB = path.join(proj, "03-B_roll/分镜工程");

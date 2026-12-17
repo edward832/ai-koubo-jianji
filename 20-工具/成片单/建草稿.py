@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""从 A roll 剪辑单直接生成 CapCut 草稿（不依赖 capcut-cli），照 10-地基/CapCut模板/样板.json 的结构和样式。
+"""从 A roll 剪辑单直接生成 CapCut 草稿（不依赖 capcut-cli），照 10-地基/成片单模板/样板.json 的结构和样式。
 用法：python3 建草稿.py <项目目录> [--标题一 文字] [--标题二 文字] [--倍速 1.1] [--增益 1.26]
 做的事：
 - 主轨：按 02-A_roll/A_roll方案.json 的片段引用原片（不复制），统一倍速（默认用方案的「建议倍速」），音量增益，每段开音频降噪
@@ -15,7 +15,7 @@ ap = argparse.ArgumentParser(); ap.add_argument("proj"); ap.add_argument("--标�
 a = ap.parse_args()
 import sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目")); import 步骤; a.proj = 步骤.find(a.proj); 步骤.gate(a.proj, 4)   # 前 3 步没做完不建成片单
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-TPL = json.load(open(os.path.join(ROOT, "10-地基/CapCut模板/样板.json")))
+TPL = json.load(open(os.path.join(ROOT, "10-地基/成片单模板/样板.json")))
 pj = json.load(open(os.path.join(a.proj, "项目.json")))
 plan = json.load(open(os.path.join(a.proj, "02-A_roll/A_roll方案.json")))
 W = json.load(open(os.path.join(a.proj, "01-预处理/转写/字级.json")))["words"]

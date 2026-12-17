@@ -14,8 +14,9 @@ def diffs(exp, heard):
         if op == "equal" or set(a[i1:i2] + b[j1:j2]) <= FILL: continue
         out.append({"位置": i1, "字幕": a[i1:i2], "听到": b[j1:j2], "上下文": a[max(0, i1 - 6):i1] + "[" + a[i1:i2] + "]" + a[i2:i2 + 6]})
     return out, difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目")); import 步骤
 for proj in sys.argv[1:]:
-    proj = os.path.abspath(proj); v = sorted(glob.glob(os.path.join(proj, "06-成片/*_预览.mp4")))
+    proj = 步骤.find(proj); v = sorted(glob.glob(os.path.join(proj, "06-成片/*_预览.mp4")))
     if not v: print(f"{proj}：没有预览成片"); continue
     exp = open(os.path.join(proj, "02-A_roll/字幕预演.txt")).read().replace("\n", "")
     res = {}

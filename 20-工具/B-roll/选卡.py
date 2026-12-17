@@ -141,7 +141,10 @@ for c in sorted(cands, key=lambda x: (x[0], x[1])):
 chosen.sort(key=lambda x: x[1])
 out = [c[3] for c in chosen]
 os.makedirs(os.path.join(proj, "03-B_roll/分镜工程"), exist_ok=True)
-json.dump(out, open(os.path.join(proj, "03-B_roll/分镜工程/分镜草案.json"), "w"), ensure_ascii=False, indent=1)
+DF = os.path.join(proj, "03-B_roll/分镜工程/分镜草案.json")
+if os.path.exists(DF):   # 已有草案（可能是人工写的）先留底，不直接覆盖
+    import time; old = DF.replace(".json", time.strftime("_旧_%m%d%H%M%S.json")); os.replace(DF, old); print("原来的分镜草案留底：", old)
+json.dump(out, open(DF, "w"), ensure_ascii=False, indent=1)
 dens = sum(c[2] - c[1] for c in chosen) / total
 with open(os.path.join(proj, "03-B_roll/分镜工程/选卡理由.md"), "w") as fh:
     fh.write(f"# 选卡理由（自动，选卡.py）\n\n候选 {len(cands)} 张，选中 {len(chosen)} 张，密度 {dens:.0%}\n\n" + "\n".join(f"- {c[1]:.1f}s {c[3]['title']}（{c[3]['form']}）：{c[4]}" for c in chosen) + "\n")

@@ -25,6 +25,20 @@ PAUSE = 0.6      # 秒，≥ 这个值标停顿
 LOWP = 0.5
 
 
+def whisper_model():
+    """找本机已下好的 whisper 模型（安装.sh 从 ModelScope 下；以前从 HuggingFace 下过的也能用）。没有就直说，不在剪片时偷偷下 1.6 GB。"""
+    from huggingface_hub import snapshot_download as hf
+    from modelscope import snapshot_download as ms
+    for get in (ms, hf):
+        try:
+            p = Path(get(MODEL, local_files_only=True))
+        except Exception:
+            continue
+        if any((p / n).exists() for n in ("weights.safetensors", "weights.npz")):   # 下到一半的不算
+            return str(p)
+    raise SystemExit("复听模型还没下载好：在仓库文件夹里再运行一次 bash 安装.sh")
+
+
 def load_dict():
     pairs = []
     if not DICT.exists():
@@ -67,7 +81,7 @@ def main():
         wav = Path(td) / "a.wav"
         subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(video), "-vn", "-ac", "1",
                         "-ar", "16000", "-c:a", "pcm_s16le", str(wav)], check=True)
-        res = mlx_whisper.transcribe(str(wav), path_or_hf_repo=MODEL, language="zh", word_timestamps=True,
+        res = mlx_whisper.transcribe(str(wav), path_or_hf_repo=whisper_model(), language="zh", word_timestamps=True,
                                      initial_prompt=PROMPT if use_prompt else None,
                                      condition_on_previous_text=True,
                                      hallucination_silence_threshold=2.0, verbose=False)

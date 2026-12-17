@@ -1,7 +1,7 @@
 #!/bin/bash
 # 口播剪辑开放版 · 一键安装（Mac，Apple 芯片）
 # 用法：在本文件夹里运行  bash 安装.sh
-# 会装：FFmpeg、Python 3.11、Node.js（用 Homebrew）；本文件夹里的 .venv（转写、字幕用）；Remotion（B-roll 用）；转写模型（约 1 GB）。
+# 会装：FFmpeg、Python 3.11、Node.js（用 Homebrew）；本文件夹里的 .venv（转写、字幕用）；Remotion（B-roll 用）；转写模型（约 1 GB）和复听模型（约 1.6 GB）。
 # 可以重复运行：已经装好的会跳过。
 set -u
 R="$(cd "$(dirname "$0")" && pwd)"; cd "$R"
@@ -57,11 +57,17 @@ AutoModel(model="paraformer-zh", vad_model="fsmn-vad", punc_model="ct-punc", dev
 print("  ✓ 转写模型就绪")
 PY
 
+if [ "$(uname -m)" = "arm64" ]; then   # 复听用的第二个模型；下不到不影响剪片，复听时会只用一个模型
+  echo "  下载复听用的第二个模型（约 1.6 GB，网络慢时要几十分钟；中断了再运行一次会接着下）…"
+  .venv/bin/python -c "from modelscope import snapshot_download; snapshot_download('mlx-community/whisper-large-v3-turbo')" && ok "复听模型就绪" || echo "  ! 复听模型没下到：不影响剪片，网络好的时候再运行一次 bash 安装.sh"
+fi
+
 echo; echo "== 自检 =="
 FAIL=0
 ffmpeg -hide_banner -filters 2>/dev/null | grep -q loudnorm && ok "ffmpeg 有 loudnorm" || { bad "ffmpeg 缺 loudnorm"; FAIL=1; }
 .venv/bin/python -c "import jieba, numpy, PIL, funasr" 2>/dev/null && ok "Python 库齐全" || { bad "Python 库不全"; FAIL=1; }
 command -v swift >/dev/null 2>&1 && ok "swift（做封面用）" || echo "  ! 没有 swift：做封面要先在终端运行 xcode-select --install"
-[ -f 20-工具/Remotion引擎/public/fonts/SourceHanSansCN-Heavy.otf ] && ok "字体" || { bad "缺字体文件"; FAIL=1; }
+MISS=""; for f in SourceHanSansCN-Heavy SourceHanSansCN-Medium SourceHanSansCN-Light SourceHanSerifCN-Heavy; do [ -f "20-工具/Remotion引擎/public/fonts/$f.otf" ] || MISS="$MISS $f.otf"; done
+[ -z "$MISS" ] && ok "字体" || { bad "缺字体文件：$MISS"; FAIL=1; }
 echo
 if [ $FAIL = 0 ]; then echo "装好了。把口播原片放进 01-素材收件箱/，然后对 AI 说：帮我剪这条视频。"; else echo "有几项没装好，看上面的 ✗。"; exit 1; fi

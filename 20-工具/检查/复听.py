@@ -21,13 +21,16 @@ for proj in sys.argv[1:]:
     res = {}
     for e in ("paraformer", "whisper"):
         with tempfile.TemporaryDirectory() as t:
-            subprocess.run([sys.executable, LISTEN, v[-1], t, "--engine", e], capture_output=True)
+            r = subprocess.run([sys.executable, LISTEN, v[-1], t, "--engine", e], capture_output=True, text=True)
+            if not os.path.exists(os.path.join(t, "字级.json")):
+                if e == "paraformer": sys.exit(f"复听失败（paraformer）：{r.stderr[-400:]}")
+                print(f"第二个模型（{e}）没跑成，这次只用一个模型复听：{(r.stderr.strip().splitlines() or ['原因不明'])[-1][:200]}"); continue   # 多半是模型没下下来
             heard = "".join(w["w"] for w in json.load(open(os.path.join(t, "字级.json")))["words"])
         res[e] = diffs(exp, heard)
-    P, Wh = res["paraformer"][0], res["whisper"][0]
-    both = [d for d in P if any(abs(d["位置"] - x["位置"]) <= 2 for x in Wh)]
-    lines = [f"# 复听报告：{os.path.basename(v[-1])}", "", f"相似度：Paraformer {res['paraformer'][1]:.3f}，whisper {res['whisper'][1]:.3f}", "",
-             f"## 要看（两个模型都听出差异，{len(both)} 处）", *[f"- 字幕「{d['上下文']}」 Paraformer 听到「{d['听到']}」" for d in both], "",
+    one = "whisper" not in res; P = res["paraformer"][0]
+    both = P if one else [d for d in P if any(abs(d["位置"] - x["位置"]) <= 2 for x in res["whisper"][0])]   # 只有一个模型时没法互相印证，差异全列进「要看」
+    lines = [f"# 复听报告：{os.path.basename(v[-1])}", "", "相似度：" + "，".join(f"{e} {r[1]:.3f}" for e, r in res.items()) + ("（第二个模型没跑成，只用了一个模型，误报会多；交片时要说明）" if one else ""), "",
+             f"## 要看（{'只有一个模型，差异全列' if one else '两个模型都听出差异'}，{len(both)} 处）", *[f"- 字幕「{d['上下文']}」 Paraformer 听到「{d['听到']}」" for d in both], "",
              "## 可忽略（只有一个模型听出）", *[f"- [{e}] 「{d['上下文']}」 听到「{d['听到']}」" for e in res for d in res[e][0] if d not in both]]
     open(os.path.join(proj, "06-成片/复听报告.md"), "w").write("\n".join(lines))
     print(f"== {os.path.basename(proj)}：要看 {len(both)} 处"); [print("  ", l) for l in lines[5:5 + len(both)]]

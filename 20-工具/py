@@ -1,0 +1,6 @@
+#!/bin/bash
+# 用安装时建好的 Python 环境（.venv，带 FunASR / jieba / numpy / Pillow）跑 20-工具 里的脚本。
+# 用法：20-工具/py 20-工具/成片单/建草稿.py <项目> ...
+R="$(cd "$(dirname "$0")/.." && pwd)"
+if [ ! -x "$R/.venv/bin/python" ]; then echo "还没装好：先在本文件夹里运行  bash 安装.sh" >&2; exit 1; fi
+exec "$R/.venv/bin/python" "$@"

@@ -1,0 +1,9 @@
+# 版本锁定为作者 Mac 上实际跑通的组合（Python 3.11）。新版 funasr / torch 组合可能不兼容，别随便升级。
+funasr==1.4.27
+modelscope==1.40.3
+torch==2.15.0
+torchaudio==2.11.1
+jieba==0.42.1
+numpy==2.4.6
+pillow==13.0.0
+mlx-whisper==0.4.3; platform_system == "Darwin" and platform_machine == "arm64"

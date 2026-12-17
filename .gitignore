@@ -1,0 +1,16 @@
+.venv/
+node_modules/
+__pycache__/
+.DS_Store
+# 你的素材和项目不进仓库
+01-素材收件箱/*
+!01-素材收件箱/.gitkeep
+02-项目/1-剪辑中/*
+02-项目/2-待发布/*
+02-项目/3-已发布/*
+!02-项目/*/.gitkeep
+20-工具/Remotion引擎/src/project/
+20-工具/Remotion引擎/public/project/
+20-工具/Remotion引擎/public/截图/
+20-工具/Remotion引擎/src/地基.json
+*.raw

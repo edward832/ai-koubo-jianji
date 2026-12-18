@@ -12,7 +12,7 @@
 把下面这句话原样发给你的 AI 编程助手（推荐 Claude Code；Trae、CodeBuddy、Cursor、Codex 这类能读文件、能跑命令的也行）：
 
 ```
-请帮我安装这个开源项目：https://github.com/YuTeng2022/ai-koubo-jianji ，照仓库里的 README 一步步装好，装完告诉我怎么剪第一条口播视频。
+请帮我安装这个开源项目：https://github.com/edward832/ai-koubo-jianji ，照仓库里的 README 一步步装好，装完告诉我怎么剪第一条口播视频。
 ```
 
 ## 它能做什么
@@ -39,7 +39,7 @@
 
 ## 给 AI 的安装说明
 
-1. 把仓库下载到使用者电脑上（例如 `~/Movies/口播剪辑/`）：`git clone https://github.com/YuTeng2022/ai-koubo-jianji.git ~/Movies/口播剪辑`。没有 git 就下载 ZIP 解压。
+1. 把仓库下载到使用者电脑上（例如 `~/Movies/口播剪辑/`）：`git clone https://github.com/edward832/ai-koubo-jianji.git ~/Movies/口播剪辑`。没有 git 就下载 ZIP 解压。
 2. 进入文件夹运行 `bash 安装.sh`。它会：
    - 检查 Homebrew。没有的话，安装 Homebrew 需要使用者输入开机密码：**把脚本打印的那行命令给使用者，让使用者自己在「终端」里粘贴运行**，装完再运行一次 `bash 安装.sh`。
    - 用 Homebrew 装 FFmpeg、Python 3.11、Node.js。

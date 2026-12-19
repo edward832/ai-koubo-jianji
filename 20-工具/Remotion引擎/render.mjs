@@ -19,7 +19,11 @@ if (found?.status) { console.error(found.stderr.trim()); process.exit(1); }
 proj = hit || found.stdout.trim();
 const CH = process.env.CHROME || undefined;   // 不设就用 Remotion 自带的无头浏览器（第一次渲染会自动下载）
 const g = spawnSync("python3", [path.join(HERE, "../项目/步骤.py"), proj, "--关", mode === "videos" ? "8" : "6"], { stdio: "inherit" }); if (g.status) process.exit(1);   // 总纲关卡：前面漏步就不渲染
-const SB = path.join(proj, "03-B_roll/分镜工程");
+const pj = JSON.parse(fs.readFileSync(path.join(proj, "项目.json"), "utf8"));
+const SB = path.dirname(path.resolve(proj, pj.本场分镜?.当前分镜 || "03-B_roll/分镜工程/分镜草案.json"));
+const outputDir = process.env.BROLL_DIR ? path.resolve(proj, "03-B_roll", process.env.BROLL_DIR)
+    : path.dirname(path.resolve(proj, pj.本场分镜?.时间表 || "03-B_roll/B-roll成品/点位表.json"));
+if (!fs.existsSync(path.join(SB, "src/index.tsx"))) throw Error("现行分镜没有标准入口，检查本轮自定义动效源文件，不可回退到旧版。");
 const rm = (p) => fs.rmSync(p, { recursive: true, force: true });
 rm(path.join(HERE, "src/project")); fs.cpSync(path.join(SB, "src"), path.join(HERE, "src/project"), { recursive: true });
 rm(path.join(HERE, "public/project")); fs.mkdirSync(path.join(HERE, "public/project"), { recursive: true });
@@ -30,7 +34,6 @@ fs.copyFileSync(dark, path.join(HERE, "public/project/压暗.png"));
 rm(path.join(HERE, "public/截图")); fs.mkdirSync(path.join(HERE, "public/截图"), { recursive: true });
 for (const d of [path.join(HERE, "../../10-地基/素材库/5-真实页面"), path.join(proj, "03-B_roll/截图")]) if (fs.existsSync(d)) fs.cpSync(d, path.join(HERE, "public/截图"), { recursive: true, filter: (f) => path.basename(f) !== "原图" });
 fs.copyFileSync(path.join(HERE, "../../10-地基/B-roll标准.json"), path.join(HERE, "src/地基.json"));
-const pj = JSON.parse(fs.readFileSync(path.join(proj, "项目.json"), "utf8"));
 fs.writeFileSync(path.join(HERE, "src/project/标题.json"), JSON.stringify(pj.标题 || { 一级: "", 二级: "" }));
 const plan = JSON.parse(fs.readFileSync(path.join(SB, "src/分镜数据.json"), "utf8"));
 const serveUrl = await bundle({ entryPoint: path.join(HERE, "src/index.ts") });
@@ -45,7 +48,7 @@ for (const p of plan) {
     console.log("ok", file);
   } else {
     const name = `S${p.no}_${clean(p.title)}`;
-    const dir = path.join(proj, "03-B_roll", process.env.BROLL_DIR || "B-roll成品", name); fs.mkdirSync(dir, { recursive: true });
+    const dir = path.join(outputDir, name); fs.mkdirSync(dir, { recursive: true });
     const file = p.form === "整屏" ? path.join(dir, `${name}.mp4`) : p.form === "模糊底" ? path.join(dir, `图形层_S${p.no}.mov`) : path.join(dir, `${name}.mov`);
     if (fs.existsSync(file)) { console.log("已存在，跳过（不覆盖已用素材）", file); continue; }
     const composition = await selectComposition({ serveUrl, id: `V-${p.no}`, browserExecutable: CH });

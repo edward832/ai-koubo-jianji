@@ -6,16 +6,25 @@
 用法：python3 审片台.py <项目目录>   输出 <项目>/06-成片/口播剪辑_<编号>_审片台.html（打印路径）
 """
 import json, glob, os, html, sys, subprocess
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目"))
+import 当前版本 as active
 par = os.path.abspath(sys.argv[1]); R = os.path.dirname(par); pp = json.load(open(par + "/项目.json"))
 SP = par + "/02-A_roll/切条方案.json"
 CH = par + "/06-成片/改稿说明.json"; chg = json.load(open(CH)) if os.path.exists(CH) else {}
 rounds = len(glob.glob(par + "/06-成片/" + ("选题批注" if "--选题" in sys.argv else "批注") + "_第*轮.json")) + 1
 def card(d, no, kind, title, gain, hook):
-    pj = json.load(open(d + "/项目.json")); vid = sorted(glob.glob(d + "/06-成片/*_预览.mp4"))[-1:]
+    pj = json.load(open(d + "/项目.json")); vid = [str(active.video(d, pj))]
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", vid[0]], capture_output=True, text=True).stdout or 0) if vid else 0
-    sub = d + "/02-A_roll/字幕预演.txt"
+    buttons = []
+    if not pj.get("跳过", {}).get("B-roll 制作并插入", {}).get("原话"):
+        layers, _ = active.check_tracks(active.paths(d, pj), pj)
+        for layer in layers:
+            start = layer['start']
+            label = html.escape(str(layer['视觉类型'] or layer['id']))
+            buttons.append(f"""<button type="button" onclick="const v=this.closest('section').querySelector('video');v.currentTime={max(0,start-.6):.3f};v.play()">{int(start//60)}:{start%60:04.1f} {label}</button>""")
+    jumps = '<h3>看补画面与文字提示</h3>' + ' '.join(buttons) if buttons else ''
     return {"号": no, "类型": kind, "标题": title, "收获": gain, "钩子": hook, "草稿": pj["成片单名"], "时长": f"{int(dur // 60)}:{dur % 60:04.1f}",
-            "视频": os.path.relpath(vid[0], par + "/06-成片") if vid else "", "字幕": open(sub).read().split("\n") if os.path.exists(sub) else [], "改": chg.get(no), "附": extra(d, no)}
+            "视频": os.path.relpath(vid[0], par + "/06-成片") if vid else "", "字幕": active.captions(d, pj), "改": chg.get(no), "附": jumps + extra(d, no)}
 def extra(d, no):
     """成片下面的封面候选和三平台标题文案；选择存 批注.json 的 封面 / 文案意见"""
     pj = json.load(open(d + "/项目.json")); rel = lambda f: html.escape(os.path.relpath(f, par + "/06-成片")); done = pj.get("封面", {}).get("3比4"); out = ""
@@ -34,13 +43,13 @@ OK = "要这条" if MODE == "选题" else "通过"
 items = []
 if MODE == "选题":
     CJ = par + "/06-成片/候选.json"
-    if not os.path.exists(CJ): raise SystemExit("先跑 20-工具/出片/切条候选.py <父项目>")
+    if not os.path.exists(CJ): raise SystemExit("需先准备含原声试听、标题、文字稿和时间的 06-成片/候选.json")
     for c in json.load(open(CJ))["条"]:
         items.append({"号": c["号"], "类型": c["类型"], "标题": c["标题"], "收获": c["收获"], "钩子": c["钩子"], "草稿": "",
                       "时长": f"原速 {int(c['时长'] // 60)}:{c['时长'] % 60:04.1f}", "视频": c["试听"], "字幕": c["文字稿"], "改": chg.get(c["号"])})
 elif os.path.exists(SP):
-    for c in json.load(open(SP))["条"]:
-        d = glob.glob(f"{R}/{pp['编号']}{c['号']}_*")[0]
+    for folder, c in active.selected(par):
+        d = str(folder)
         items.append(card(d, c["号"], c["类型"], c["标题"], c["收获"], c["钩子"]))
 else:
     t = pp.get("标题", {}); items.append(card(par, pp["编号"], "长" , [t.get("一级", pp["短名"]), t.get("二级", ""), *([t["三级"]] if t.get("三级") else [])], t.get("理由", ""), ""))

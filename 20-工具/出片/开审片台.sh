@@ -11,7 +11,10 @@ fi
 MODE=""; for x in "$@"; do [ "$x" = "--选题" ] && MODE="--选题"; done
 # 开审片台前先过流程核对，有漏步就不开（选题台不查，那时还没出片）
 if [ -z "$MODE" ]; then
-  python3 "$R/20-工具/检查/流程核对.py" "$P" >&2 || { echo "流程核对没过，审片台没有打开。" >&2; exit 1; }
+  LIST=$(python3 "$R/20-工具/项目/当前版本.py" "$P")
+  while IFS= read -r d; do
+    python3 "$R/20-工具/检查/流程核对.py" "$d" >&2 || { echo "流程核对没过，审片台没有打开。" >&2; exit 1; }
+  done <<< "$LIST"
 fi
 PAGE=$(python3 "$R/20-工具/出片/审片台.py" "$P" $MODE)
 URL="http://localhost:$PORT/$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "${PAGE#$R/02-项目/}")"

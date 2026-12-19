@@ -2,10 +2,12 @@
 """总纲：一条片子的 10 步。
 步骤的名字、顺序、算不算完成，只在这里定一次；总进度页、流程核对、各工具的关卡都读这里。
 算不算完成只看成果文件和 项目.json 里的记录，不听 AI 自己说。
-用法：python3 步骤.py <项目目录或编号>            打印 12 步现状
+用法：python3 步骤.py <项目目录或编号>            打印 10 步现状
       python3 步骤.py <项目目录或编号> --关 8     要开始第 8 步：前面有没做的就退出 1
 """
 import glob, json, os, re, sys
+from pathlib import Path
+import 当前版本 as active
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../..")); B = os.path.join(ROOT, "02-项目")
 STATES = ["1-剪辑中", "2-待发布", "3-已发布"]   # 项目在哪个文件夹 = 什么状态；原片在 01-素材收件箱
 STEPS = [(1, "建项目", "登记原片，不搬不改原片", "选切法"), (2, "转写", "变成带时间的文字", ""), (3, "粗剪", "删说错重来和长停顿", ""),
@@ -28,7 +30,7 @@ def all_projects():
 
 def check(proj):
     """返回 [(步号, 项, 状态, 说明)]；状态：做了 / 没做 / 跳过 / 提醒 / 不适用"""
-    proj = os.path.abspath(proj); pj = json.load(open(os.path.join(proj, "项目.json"))); J = lambda *a: os.path.join(proj, *a); has = lambda pat: bool(glob.glob(J(pat)))
+    proj = os.path.abspath(proj); pj = active.load(os.path.join(proj, "项目.json")); J = lambda *a: os.path.join(proj, *a); has = lambda pat: bool(glob.glob(J(pat)))
     skip = pj.get("跳过", {}); name = pj.get("成片单名") or ""; draft = J("04-成片单", name, "draft_info.json")
     rows = []
     def item(n, what, ok, miss, must=True, na=None):
@@ -37,26 +39,50 @@ def check(proj):
         elif ok: rows.append((n, what, "做了", ""))
         elif s and s.get("原话"): rows.append((n, what, "跳过", f"{s.get('理由', '')}（{s.get('时间', '')}：「{s['原话']}」）"))
         else: rows.append((n, what, "没做" if must else "提醒", miss))
-    src = pj.get("原素材", []); gate = lambda k: bool(pj.get("关卡", {}).get(k, {}).get("决定"))
+    src = pj.get("原素材", [])
+    def gate(k):
+        g = pj.get("关卡", {}).get(k, {})
+        return bool(g.get("决定")) and g.get("成片单名", name) == name
     item(1, "原素材在本机", bool(src) and all(s["路径"] and os.path.exists(s["路径"]) for s in src), "项目.json「原素材」里的文件找不到")
     item(2, "转写", has("01-预处理/转写/字级.json"), "没有 01-预处理/转写/字级.json")
     item(3, "粗剪", has("02-A_roll/A_roll方案.json"), "没有 02-A_roll/A_roll方案.json")
     item(4, "成片单", os.path.exists(draft), f"没有 04-成片单/{name}/draft_info.json")
     item(5, "口误复核", has("02-A_roll/口误.json"), "没有 02-A_roll/口误.json")
-    item(6, "B-roll 分镜", has("03-B_roll/分镜工程/分镜草案.json") and has("03-B_roll/分镜工程/src/分镜数据.json"), "没有 03-B_roll/分镜工程/分镜草案.json")
-    item(7, "B-roll 关键帧", has("03-B_roll/分镜工程/定格/*.jpg") and has("03-B_roll/分镜工程/关键帧复查.md"), "没有定格图或 关键帧复查.md")
-    item(7, "关键帧拍板", gate("分镜拍板"), "项目.json 关卡「分镜拍板」是空的：画板给使用者看过、他说了「按这个做」后写上")
-    item(8, "B-roll 制作并插入", has("03-B_roll/B-roll成品/点位表.json") and os.path.exists(draft) and "B-roll" in open(draft).read(), "B-roll 没渲染，或没插进现行成片单")
+    paths = active.paths(proj, pj)
+    try:
+        plan = active.load(paths['分镜'])
+        valid = isinstance(plan, list) and bool(plan) and all(isinstance(x,dict) and x.get('no') for x in plan)
+    except (ValueError, OSError):
+        plan, valid = [], False
+    item(6, "B-roll 分镜", valid and paths['草案'].is_file() and paths['草案'].stat().st_size, "缺现行分镜草案或有效数据")
+    stills = {f.stem for f in paths['定格'].glob('*') if f.suffix.lower() in ('.jpg','.png','.jpeg') and f.is_file() and f.stat().st_size}
+    missing = [str(x['no']) for x in plan if x.get('source') not in stills and
+               not any(f.startswith(f"分镜_{x['no']}_") for f in stills)] if valid else []
+    item(7, "B-roll 关键帧", valid and not missing and paths['复查'].is_file() and paths['复查'].stat().st_size,
+         "缺现行定格图或复查记录 " + " ".join(missing))
+    item(7, "关键帧拍板", gate("分镜拍板"), "待确认分镜或记录本轮明确委托")
+    try:
+        layers, length = active.check_tracks(paths, pj)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        item(8, "B-roll 制作并插入", False, f"核对现行轨道失败，{exc}")
+    else:
+        item(8, "B-roll 制作并插入", True, "")
+        profile = active.profile_for(pj)
+        if profile:
+            ratio = active.coverage(layers, length, profile)
+            lo, hi = profile['密度目标']
+            if not lo <= ratio <= hi:
+                item(8, "对谈画面占比", False, f"画面 {ratio:.1%}，参考 {lo:.0%}–{hi:.0%}，需结合原声复核", must=False)
     prev = J("06-成片", f"{name}_预览.mp4"); rep = J("06-成片", "复听报告.md"); mt = os.path.getmtime
-    item(9, "出片", os.path.exists(prev) and os.path.exists(draft) and mt(prev) >= mt(draft), f"没有 06-成片/{name}_预览.mp4，或成片比成片单旧（改了没重出）")
-    item(9, "复听", os.path.exists(rep) and os.path.exists(prev) and mt(rep) >= mt(prev), "出片后没复听", must=False)
-    item(9, "成片放行", gate("成片放行"), "使用者还没说通过")
+    item(9, "出片", os.path.isfile(prev) and os.path.getsize(prev)>0 and os.path.exists(draft) and mt(prev) >= mt(draft), f"没有 06-成片/{name}_预览.mp4，或成片比成片单旧（改了没重出）")
+    item(9, "复听", os.path.exists(rep) and os.path.exists(prev) and mt(rep) >= mt(prev) and os.path.basename(prev) in Path(rep).read_text(), "缺本版复听报告或报告仍指向其他版本")
+    item(9, "成片放行", gate("成片放行"), "尚无本轮审片结论或继续制作委托")
     cov = pj.get("封面", {}).get("定稿", "")
     item(10, "封面", bool(cov) and os.path.exists(J(cov)), "封面还没定（挑封面.py 出候选，在审片台选）", must=False)
     return rows
 
 def summary(rows):
-    """把细项合成 12 步：{步号: (状态, [说明])}"""
+    """把细项合成 10 步：{步号: (状态, [说明])}"""
     out = {}
     for n, *_ in STEPS:
         r = [x for x in rows if x[0] == n]; st = [x[2] for x in r]

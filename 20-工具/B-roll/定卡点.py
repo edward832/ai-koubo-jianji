@@ -8,7 +8,12 @@
 输出：03-B_roll/分镜工程/src/分镜数据.json、src/index.tsx；找不到的词列出来并退出 1
 """
 import json, os, sys
-proj = sys.argv[1]; SB = os.path.join(proj, "03-B_roll/分镜工程"); os.makedirs(os.path.join(SB, "src"), exist_ok=True)
+proj = sys.argv[1]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目"))
+import 当前版本 as active
+pj = active.load(os.path.join(proj, "项目.json"))
+current = active.paths(proj, pj)
+SB = current["草案"].parent; os.makedirs(os.path.join(SB, "src"), exist_ok=True)
 chars = json.load(open(os.path.join(proj, "03-B_roll/草稿时间/字级.json")))
 subs = json.load(open(os.path.join(proj, "03-B_roll/草稿时间/字幕.json")))
 full = "".join(c[2] for c in chars)
@@ -19,7 +24,7 @@ def find(w, after):
         if i < 0: return None
         if chars[i][0] >= after: return chars[i][0]
         i += 1
-draft = json.load(open(os.path.join(SB, "分镜草案.json")))
+draft = json.load(open(current["草案"]))
 out, miss = [], []
 for n, p in enumerate(draft, 1):
     beats = []
@@ -33,7 +38,7 @@ for n, p in enumerate(draft, 1):
     key = round(min(en - 0.3, beats[-1]["t"] + 0.6), 2)
     sub = next((s[2] for s in subs if s[0] <= key < s[1]), "")
     q = "".join(s[2] for s in subs if s[1] > st and s[0] < en)
-    out.append({"no": f"{n:02d}", "title": p["title"], "form": p["form"], "variant": p.get("variant", ""), "模板": p["模板"], "start": st, "end": en, "dur": round(en - st, 2),
+    out.append({"视觉类型": p.get("视觉类型", ""), "no": f"{n:02d}", "title": p["title"], "form": p["form"], "variant": p.get("variant", ""), "模板": p["模板"], "start": st, "end": en, "dur": round(en - st, 2),
                 "key": key, "beats": beats, "hideSub": p.get("hideSub", p["form"] == "整屏"), "desc": p.get("desc", ""), "reason": p.get("reason", ""), "quote": q, "sub": sub, "参数": p["参数"]})
 if miss:
     print("\n".join(miss)); sys.exit(1)

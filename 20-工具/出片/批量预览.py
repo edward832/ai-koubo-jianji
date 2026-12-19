@@ -1,28 +1,55 @@
 #!/usr/bin/env python3
-"""批量出成片：按每个项目的成片单，用 预览合成.py 合成，
-基础降噪（afftdn）后响度调到 -16 LUFS、moov 前置（网页里进度条好拖），存 06-成片/<草稿名>_预览.mp4；同一项目旧的 *_预览.mp4 挪进 06-成片/作废/。
-已有同名预览、且成片单没再改过就跳过；--重做 强制重出。默认两条并行（1728×3072 HEVC 解码重，再多反而慢）。
-用法：<venv python> 批量预览.py <项目目录>... [--并行 2] [--重做]
-"""
-import argparse, glob, json, os, shutil, subprocess, sys
+"""按项目现行草稿出片。已存在的同版预览可复用，--重做 强制重出，不挪动历史版本。"""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
-ap = argparse.ArgumentParser(); ap.add_argument("projs", nargs="+"); ap.add_argument("--并行", type=int, default=2); ap.add_argument("--重做", action="store_true"); a = ap.parse_args()
-R = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../.."))
-sys.path.insert(0, os.path.join(R, "20-工具/项目")); import 步骤
-a.projs = [步骤.find(p) for p in a.projs]
-for p in a.projs: 步骤.gate(p, 9)   # 前 8 步没做完不出片
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent/'项目'), str(HERE.parent/'检查')]
+import 步骤
+import 当前版本 as active
+from 交付自检 import verify
+
+
 def one(proj):
-    proj = os.path.abspath(proj); pj = json.load(open(os.path.join(proj, "项目.json"))); n = pj["成片单名"]; o = os.path.join(proj, "06-成片")
-    src = os.path.join(proj, "04-成片单", n)   # v3.1 默认直出：读项目里的成片单；没有就读 CapCut 草稿（老项目）
-    out = os.path.join(o, f"{n}_预览.mp4")
-    dj = os.path.join(src, "draft_info.json")
-    if os.path.exists(out) and not a.重做 and not (os.path.exists(dj) and os.path.getmtime(dj) > os.path.getmtime(out)): return f"跳过（已有）{os.path.basename(out)}"
-    for f in glob.glob(os.path.join(o, "*_预览.mp4")):
-        if f != out: os.makedirs(os.path.join(o, "作废"), exist_ok=True); shutil.move(f, os.path.join(o, "作废", os.path.basename(f)))
-    raw = out.replace("_预览.mp4", "_预览_raw.mp4")
-    r = subprocess.run([sys.executable, os.path.join(R, "20-工具/出片/预览合成.py"), src, raw, "--淡入淡出", "0.03", "--进度项目", proj], capture_output=True, text=True)
-    if r.returncode: return f"失败 {n}：{r.stderr[-400:]}"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", raw, "-c:v", "copy", "-af", "afftdn=nf=-25,highpass=f=70,loudnorm=I=-16:TP=-1.5:LRA=11", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out], check=True)
-    os.remove(raw); subprocess.run([sys.executable, os.path.join(R, "20-工具/出片/进度.py"), proj, "出片", "--完成"], capture_output=True); return f"完成 {os.path.basename(out)}"
-with ThreadPoolExecutor(a.并行) as ex:
-    for m in ex.map(one, a.projs): print(m, flush=True)
+    pj = active.load(proj/'项目.json')
+    files = active.paths(proj, pj)
+    src, out = files['草稿'], files['成片']
+    draft = active.load(src)
+    duration = draft['duration']/1e6
+    if out.is_file() and out.stat().st_mtime_ns >= src.stat().st_mtime_ns and not args.重做:
+        verify(out, duration)
+        return f'复用 {out.name}'
+    square = active.square(pj) or any(t.get('name') == 'B版墨绿渐变' for t in draft['tracks'])
+    engine = HERE / ('方形B版.py' if square else '预览合成.py')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
+        raw, result = Path(tmp)/'raw.mp4', Path(tmp)/'result.mp4'
+        subprocess.run([sys.executable, engine, src.parent, raw, '--淡入淡出', '0.03', '--进度项目', proj], check=True)
+        samples = round(duration*30)*1600
+        filt = ('aresample=48000,apad=pad_dur=0.4,highpass=f=65,afftdn=nr=4:nf=-54:tn=0:gs=5,'
+                f'atrim=start_sample=1200:end_sample={samples+1200},asetpts=N/SR/TB,'
+                f'loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,apad,atrim=end_sample={samples},asetpts=N/SR/TB')
+        subprocess.run(['ffmpeg','-nostdin','-v','error','-i',raw,'-c:v','copy','-af',filt,
+                        '-c:a','aac','-ar','48000','-b:a','192k','-movflags','+faststart',result], check=True)
+        verify(result, duration)
+        result.replace(out)
+    subprocess.run([sys.executable, HERE/'进度.py', proj, '出片', '--完成'], check=True, stdout=subprocess.DEVNULL)
+    return f'完成 {out.name}'
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('projects', nargs='+')
+    ap.add_argument('--并行', type=int, default=2)
+    ap.add_argument('--重做', action='store_true')
+    args = ap.parse_args()
+    projects = list(dict.fromkeys(Path(步骤.find(p)).resolve() for p in args.projects))
+    for project in projects:
+        步骤.gate(project, 9)
+    with ThreadPoolExecutor(args.并行) as pool:
+        for message in pool.map(one, projects):
+            print(message, flush=True)

@@ -7,7 +7,11 @@
 """
 import glob, json, os, subprocess, sys
 proj, SRC = sys.argv[1], sys.argv[2]
-plan = json.load(open(os.path.join(proj, "03-B_roll/分镜工程/src/分镜数据.json")))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目"))
+import 当前版本 as active
+pj = active.load(os.path.join(proj, "项目.json"))
+current = active.paths(proj, pj)
+plan = json.load(open(current["分镜"]))
 main = json.load(open(os.path.join(proj, "03-B_roll/草稿时间/主轨映射.json")))
 SIG = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../10-地基/B-roll标准.json")))
 for p in plan:
@@ -19,7 +23,7 @@ for p in plan:
         t0, t1 = max(st, a), min(en, a + du)
         if t1 - t0 > 1e-3: spd = sd / du; pieces.append((ss + (t0 - a) * spd, (t1 - t0) * spd, spd, t1 - t0))
     if not pieces: sys.exit(f"S{p['no']} 不在主轨范围里")
-    base = os.path.join(proj, "03-B_roll", os.environ.get("BROLL_DIR", "B-roll成品"))
+    base = active.output_table(proj, pj).parent
     exact = os.path.join(base, f"S{p['no']}_" + __import__("re").sub(r"[\s·/：:]", "", p.get("title", "")))   # 同编号有旧版本目录时按标题找，不拿错
     d = exact if os.path.isdir(exact) else sorted(glob.glob(os.path.join(base, f"S{p['no']}_*")))[0]
     gfx = os.path.join(d, f"图形层_S{p['no']}.mov"); out = os.path.join(d, os.path.basename(d) + ".mp4")

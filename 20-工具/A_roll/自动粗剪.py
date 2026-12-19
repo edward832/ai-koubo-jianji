@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """自动粗剪（A roll 剪辑单），规则见 .claude/skills/口播剪辑-粗剪：不改顺序、不剪碎；
-1) 片头：前 90 秒里找开拍口令（开始/好了/OK/三二一/来），口令后第一句正文前 0.1 秒起刀；找不到就从第一个字起。
+1) 片头：只认开头独立口令；对谈由选段稿定界。
 2) 片尾：最后一句正文后 0.3 秒收；结尾停顿 ≥1.5 秒后剩下的短话（≤6 字，如「怎么样」）算无关话，剪掉。
 3) 中间：停顿 ≥1.2 秒处断开，两边各留 0.15 秒（停顿压短）。
 4) 说错重来：紧挨着重复的词组（2–10 字，两遍之间停顿 <0.5 秒，如「招生官招生官」）删掉前一遍；停顿 ≥0.5 秒算新的一句，不删。
@@ -13,7 +13,10 @@
 import json, os, re, sys
 proj = sys.argv[1]
 pj = json.load(open(os.path.join(proj, "项目.json")))
-src = sys.argv[2] if len(sys.argv) > 2 else pj["原素材"][0]["路径"]
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../项目"))
+import 当前版本 as active
+dialogue = active.conversation(pj) or "--对谈" in sys.argv
+src = next((x for x in sys.argv[2:] if not x.startswith("--")), pj["原素材"][0]["路径"])
 W = json.load(open(os.path.join(proj, "01-预处理/转写/字级.json")))["words"]
 dur_src = max(w["e"] for w in W)
 CUES = ["开始", "好了", "OK", "ok", "三二一", "来吧"]
@@ -24,36 +27,41 @@ c2w = []
 for i, w in enumerate(W): c2w += [i] * len(w["w"])
 # 1 片头
 start_i = 0
-for cue in CUES:
+for cue in ([] if dialogue else CUES):
     k = text.find(cue)
-    if k >= 0 and W[c2w[k]]["s"] < 90:
+    if k == 0 and len(cue) < len(text):
         j = c2w[k + len(cue) - 1] + 1
+        if j >= len(W) or c2w[len(cue)] != j or W[j]['s'] - W[j-1]['e'] < .4:
+            continue
         while j < len(W) and W[j]["w"] in "嗯啊呃额":
             j += 1
+        if j == len(W): continue
         start_i = j; log.append(f"片头：找到开拍口令「{cue}」（{W[c2w[k]]['s']:.1f}s），从「{W[j]['w']}」{W[j]['s']:.2f}s 起刀"); break
 else:
     log.append("片头：没找到开拍口令，从第一个字起")
 # 0 人/模型指定（02-A_roll/片头片尾.json：{"起":{"时间":"分:秒","词":"…"},"止":{"时间":"分:秒","词":"…"}}，）：自动规则判断不了的开场白、片尾告别语
 def find_at(tm, sub):
-    mm, ss = tm.split(":"); t0 = int(mm) * 60 + float(ss) - 1.5; k = 0
-    while True:
-        k = text.find(sub, k)
-        if k < 0: return None
-        if W[c2w[k]]["s"] >= t0: return k
-        k += 1
+    if not sub: return None
+    t0 = 0.0
+    for part in tm.split(":"): t0 = 60*t0 + float(part)
+    hits = [(abs(W[c2w[m.start()]]['s']-t0), m.start())
+            for m in re.finditer(re.escape(sub), text)]
+    return min(hits)[1] if hits and min(hits)[0] <= 1.5 else None
 HE = os.path.join(proj, "02-A_roll/片头片尾.json"); he = json.load(open(HE)) if os.path.exists(HE) else {}
 if he.get("起"):
     k = find_at(he["起"]["时间"], he["起"]["词"])
+    if k is None: sys.exit("指定起点在时间附近未找到，请复核原声时间和词")
     if k is not None: start_i = c2w[k]; log.append(f"片头（片头片尾.json 指定）：从「{he['起']['词']}」{W[start_i]['s']:.2f}s 起刀；理由：{he['起'].get('理由','')}")
 # 2 片尾
 end_i = len(W) - 1
 for j in range(len(W) - 1, max(0, len(W) - 40), -1):
     gap = W[j]["s"] - W[j - 1]["e"]
-    if gap >= 1.5 and len(W) - j <= 6:
+    if not dialogue and gap >= 1.5 and len(W) - j <= 6 and not active.sensitive("".join(w["w"] for w in W[j:])):
         log.append(f"片尾：{W[j-1]['e']:.2f}s 后停顿 {gap:.1f}s，剩下「{''.join(w['w'] for w in W[j:])}」算无关话，剪掉")
         end_i = j - 1; break
 if he.get("止"):
     k = find_at(he["止"]["时间"], he["止"]["词"])
+    if k is None: sys.exit("指定止点在时间附近未找到，请复核原声时间和词")
     if k is not None: end_i = c2w[k + len(he["止"]["词"]) - 1]; log.append(f"片尾（片头片尾.json 指定）：到「{he['止']['词']}」{W[end_i]['e']:.2f}s 收；理由：{he['止'].get('理由','')}")
 # 02-A_roll/保留.json：[{时间, 留, 理由}]，这些地方是有意的重复（如「一包一包」「一步一步」），不按说错重来删
 protect = set()
@@ -64,11 +72,11 @@ for it in (json.load(open(KP2)) if os.path.exists(KP2) else []):
     protect |= set(c2w[k:k + len(it["留"])])
 # 4 说错重来
 drop = set()
-for n in range(10, 1, -1):
+for n in ([] if dialogue else range(10, 1, -1)):
     for k in range(len(text) - 2 * n):
         if text[k:k + n] == text[k + n:k + 2 * n] and not re.fullmatch(r"(.)\1*", text[k:k + n]):
             ids = set(c2w[k:k + n])
-            if ids & drop or ids & protect: continue
+            if ids & drop or set(c2w[k:k+2*n]) & protect or active.sensitive(text[k:k+n]): continue
             if c2w[k] < start_i or c2w[k] > end_i: continue
             gap = W[c2w[k + n]]["s"] - W[c2w[k + n - 1]]["e"]
             if gap >= 0.5: continue   # 两遍之间停顿明显，是新的一句（如「…还有一个大捷径。大捷径呢…」），不是说错重来
@@ -78,15 +86,12 @@ for n in range(10, 1, -1):
 kp = os.path.join(proj, "02-A_roll/口误.json"); subhide = []
 if os.path.exists(kp):
     for it in json.load(open(kp)):
-        mm, ss = it["时间"].split(":"); t0 = int(mm) * 60 + float(ss) - 1.5
-        k = 0; hit = None
-        while True:
-            k = text.find(it["删"], k)
-            if k < 0: break
-            if W[c2w[k]]["s"] >= t0: hit = k; break
-            k += 1
+        hit = find_at(it["时间"], it["删"])
         if hit is None: log.append(f"口误没找到：{it['时间']}「{it['删']}」"); continue
         ids = set(c2w[hit:hit + len(it["删"])])
+        if ids & protect or active.sensitive(it["删"]) or "".join(W[j]["w"] for j in sorted(ids)) != it["删"]:
+            log.append(f"保留待复听：{it['时间']}「{it['删']}」涉及保护词或只命中词的一部分")
+            continue
         if min(ids) <= start_i or max(ids) >= end_i: continue
         if len(it["删"]) < 2:   # 画面不剪（避免频繁跳切），字幕里不显示这个字（如「招招生官」→「招生官」）
             subhide.append({"s": W[c2w[hit]]["s"], "w": it["删"]}); log.append(f"口误只有 1 个字，画面不剪、字幕不显示：{it['时间']}「{it['删']}」"); continue
@@ -127,9 +132,10 @@ if CUT:
             log.append(f"剪点可疑（照剪，请听一下）：{W[a_]['s']:.2f}s「{txt_}」两头实测停顿 {gl:.2f}/{gr:.2f} 秒")
 keep = [i for i in range(start_i, end_i + 1) if i not in drop]
 # 3 按停顿和删除处断开
+if not keep: sys.exit("没有可用的顺序片段，请核对首尾时间")
 segs = []; cur = [keep[0]]
 for a, b in zip(keep, keep[1:]):
-    if b != a + 1 or W[b]["s"] - W[a]["e"] >= 1.2:
+    if b != a + 1 or (not dialogue and W[b]["s"] - W[a]["e"] >= 1.2):
         segs.append(cur); cur = [b]
     else:
         cur.append(b)
@@ -151,10 +157,16 @@ for n, sg in enumerate(segs, 1):
 chars = sum(len(W[i]["w"]) for i in keep); rate = chars / (t / 60)
 import math
 spd = min(1.3, max(1.1 if rate < 350 else 1.0, math.ceil(round((350 / rate) / 0.05, 3)) * 0.05))  # 常规口播 1.1–1.2 倍，向上取到 0.05
-spd = round(spd, 2)
+spd = 1.0 if dialogue else round(spd, 2)
 plan = {"版本": "自动粗剪 v1", "规则": "不改顺序；片头从开拍口令后第一句起；片尾剪无关话；停顿 ≥1.2 秒压短；说错重来删前一遍",
         "来源": "20-工具/A_roll/自动粗剪.py", "原片时长秒": round(dur_src, 2), "成片时长秒": round(t, 2), "语速字每分": round(rate), "建议倍速": spd, "片段": out, "字幕不显示": subhide, "淡入淡出秒": CUT["淡入淡出秒"] if CUT else 0, "剪点规矩": MODE or "无"}
 os.makedirs(os.path.join(proj, "02-A_roll"), exist_ok=True)
-json.dump(plan, open(os.path.join(proj, "02-A_roll/A_roll方案.json"), "w"), ensure_ascii=False, indent=1)
-open(os.path.join(proj, "02-A_roll/粗剪理由.md"), "w").write("# 自动粗剪理由\n\n" + "\n".join(f"- {l}" for l in log) + f"\n- 共 {len(out)} 段，成片（1 倍速）{t:.1f} 秒，语速 {rate:.0f} 字/分，建议倍速 {spd}\n")
+if dialogue:
+    plan["规则"] = "按指定边界保留问答、停顿和重复，原速。口误只按人工复核表处理。"
+preview = dialogue or os.path.exists(os.path.join(proj, "02-A_roll/A_roll方案.json"))
+dst = "自动初筛.json" if preview else "A_roll方案.json"
+reason = "自动初筛说明.md" if preview else "粗剪理由.md"
+if preview: print("候选写入自动初筛.json，未更改现行 A_roll方案.json")
+json.dump(plan, open(os.path.join(proj, "02-A_roll", dst), "w"), ensure_ascii=False, indent=1)
+open(os.path.join(proj, "02-A_roll", reason), "w").write("# 自动粗剪理由\n\n" + "\n".join(f"- {l}" for l in log) + f"\n- 共 {len(out)} 段，成片（1 倍速）{t:.1f} 秒，语速 {rate:.0f} 字/分，建议倍速 {spd}\n")
 print(f"{len(out)} 段，{t:.1f} 秒，语速 {rate:.0f} 字/分，建议 {spd} 倍"); print("\n".join(log))

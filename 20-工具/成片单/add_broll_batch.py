@@ -56,7 +56,9 @@ def main():
         sys.exit(f"tracks[0] 不是主轨：{main_t.get('name')}")
     main_sig = [(s["material_id"], s["target_timerange"]["start"], s["target_timerange"]["duration"],
                  s["source_timerange"]["start"]) for s in main_t["segments"]]
-    dark_t = find_track(tracks, "压暗")
+    dark_t = find_track(tracks, "B版墨绿渐变") or find_track(tracks, "压暗")
+    if not dark_t or not dark_t["segments"]:
+        sys.exit("缺少有效的 B 版渐变或压暗轨，无法定位图层")
     dark_ri = min(s.get("render_index", 0) for s in dark_t["segments"])
     main_ri = max(s.get("render_index", 0) for s in main_t["segments"])
     ri_full, ri_card = dark_ri - 2, dark_ri - 1
@@ -96,6 +98,7 @@ def main():
         tracks.insert(tracks.index(t_full) + 1, t_card)
 
     segs = json.load(open(table, encoding="utf-8"))["segments"]
+    if not segs: sys.exit("点位表为空，保留原草稿。请先核对本轮分镜。")
     report = []
     for s in segs:
         # 先找和标题完全对应的目录（同编号有旧版本目录时不会拿错），找不到再按编号找
@@ -104,6 +107,11 @@ def main():
         pat = exact if os.path.isdir(exact) else os.path.join(media_root, f"{s['id']}_*")
         files = sorted(glob.glob(os.path.join(pat, f"{s['id']}_*.mov"))) + \
                 sorted(glob.glob(os.path.join(pat, f"{s['id']}_*.mp4")))
+        if s.get("path"):
+            selected = os.path.join(os.path.dirname(table), s["path"])
+            files = [selected] if os.path.isfile(selected) else []
+        elif len({os.path.dirname(f) for f in files}) > 1:
+            sys.exit(f"{s['id']} 存在多个同编号目录，请在点位表指定 path")
         if not files:
             sys.exit(f"找不到 {s['id']} 的素材")
         f = os.path.realpath(files[0])
@@ -142,6 +150,9 @@ def main():
         card = s["form"] != "整屏"
         t = t_card if card else t_full
         seg["render_index"] = ri_card if card else ri_full
+        if dark_t["name"] == "B版墨绿渐变" and (s.get("视觉类型") or s.get("形式")) == "全屏插画":
+            headings = [x["render_index"] for tr in tracks if tr.get("name","").startswith("标题_") for x in tr["segments"]]
+            if headings: seg["render_index"] = max(headings) + 1
         if "raw_segment_id" in seg:
             seg["raw_segment_id"] = t["id"]
         seg["track_render_index"] = 0

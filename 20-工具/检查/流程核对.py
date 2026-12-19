@@ -13,8 +13,9 @@ print(f"流程核对 · {os.path.basename(proj)}")
 for n, s, st, why in rows:
     later = st == "没做" and (n > 9 or s == "成片放行")   # 审片之后的步，还没轮到
     print(f"  {'·' if later else MARK[st]} {n:>2} {s}：{'还没到' if later else st}" + (f"　{why}" if why else ""))
-os.makedirs(os.path.join(proj, "06-成片"), exist_ok=True)
-json.dump({"时间": time.strftime("%Y-%m-%d %H:%M:%S"), "结果": [{"步": n, "步骤": s, "状态": st, "说明": w} for n, s, st, w in rows], "通过": not bad}, open(os.path.join(proj, "06-成片", "流程核对.json"), "w"), ensure_ascii=False, indent=1)
+if "--只看" not in sys.argv:
+    os.makedirs(os.path.join(proj, "06-成片"), exist_ok=True)
+    json.dump({"时间": time.strftime("%Y-%m-%d %H:%M:%S"), "结果": [{"步": n, "步骤": s, "状态": st, "说明": w} for n, s, st, w in rows], "通过": not bad}, open(os.path.join(proj, "06-成片", "流程核对.json"), "w"), ensure_ascii=False, indent=1)
 if bad:
     print(f"\n有 {len(bad)} 项没做：补做，或请使用者本人同意跳过后写进 项目.json「跳过」（要有使用者的原话）。不能开审片台。")
     if "--只看" not in sys.argv: sys.exit(1)

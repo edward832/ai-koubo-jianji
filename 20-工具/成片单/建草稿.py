@@ -24,7 +24,8 @@ name = pj["成片单名"]
 SHEET = os.path.join(a.proj, "04-成片单", name)
 if not a.只看字幕:
     if os.path.exists(SHEET): raise SystemExit(f"成片单已存在：{SHEET}（不覆盖，新版本用新名字）")
-spd = a.倍速 or plan.get("建议倍速", 1.0); gain = a.增益 if a.增益 else pj.get("预处理", {}).get("音量增益", 1.0)
+import 当前版本 as active
+spd = a.倍速 or (1.0 if active.conversation(pj) else plan.get("建议倍速", 1.0)); gain = a.增益 if a.增益 else pj.get("预处理", {}).get("音量增益", 1.0)
 t1 = a.标题一 or pj.get("标题", {}).get("一级", ""); t2 = a.标题二 or pj.get("标题", {}).get("二级", "")
 US = 1_000_000
 nid = lambda: str(uuid.uuid4()).upper()
@@ -51,6 +52,16 @@ def probe(p):
     v = next(s for s in o["streams"] if s["codec_type"] == "video"); return float(o["format"]["duration"]), v["width"], v["height"]
 # 主轨
 src = plan["片段"][0]["源文件"]; sdur, sw, sh = probe(src)
+square = active.square(pj)
+if any(q["源文件"] != src for q in plan["片段"]):
+    raise SystemExit("多源剪辑须先按选段稿拼好主轨并映射字级时间，不能只取第一机位")
+if square:
+    if (sw, sh) != (1080, 1080) or len(plan["片段"]) != 1 or spd != 1:
+        raise SystemExit("方形 B 版需要单段原速 1080×1080 主轨和对应字级时间，请先完成取景与拼接")
+    column = pj.get("标题", {}).get("栏目")
+    credit = pj.get("系列署名")
+    if not a.只看字幕 and not all((column, credit, t1, t2)):
+        raise SystemExit("方形 B 版请填写标题.栏目、一级、二级和项目的系列署名")
 def patch_video(path, dur, w, h, kind="video"):
     def f(o):
         o.update({"path": path, "material_name": os.path.basename(path), "width": w, "height": h, "local_material_id": str(uuid.uuid4())})
@@ -66,6 +77,7 @@ for p in plan["片段"]:
     seg["speed"] = spd; seg["volume"] = gain
     for o in M["speeds"]:
         if o["id"] in seg["extra_material_refs"]: o["speed"] = spd
+    if square: seg["clip"]["transform"]["y"] = -.085417
     tm["segments"].append(seg); t += td
 total = t; d["duration"] = round(total * US)
 # 源时间 → 成片时间
@@ -80,9 +92,11 @@ def s2tw(w, x):   # 字记住自己属于哪个片段（钩子前置时两个片
     return sum(p["e"] - p["s"] for p in plan["片段"][:w["pi"]]) / spd + (x - plan["片段"][w["pi"]]["s"]) / spd
 # 压暗
 for key, png, st, du in [("压暗", "压暗.png", 0, total)]:
-    path = os.path.join(ROOT, "10-地基/包装", png); tr = track(key, key)
+    path = os.path.join(ROOT, "10-地基/包装", "方形转竖屏_B版.png" if square else png)
+    tr = track(key, "B版墨绿渐变" if square else key)
     seg = clone(TPL["样例"][key], patch_video(path, 10800, 1080, 1920, "photo"))
     seg["source_timerange"] = {"start": 0, "duration": round(du * US)}; seg["target_timerange"] = {"start": round(st * US), "duration": round(du * US)}
+    if square: seg["render_index"] = 14000
     tr["segments"].append(seg)
 # 字幕
 FILL = set("嗯呃额啊哦")
@@ -310,7 +324,7 @@ if a.只看字幕:
         t_ = fix_text("".join(w["w"] for w in ln))
         if not all(ch in FILL for ch in t_): out_.append(t_)
     open(re.sub(r"\.txt$", "", a.只看字幕) + "_纠错前.txt", "w").write("\n".join("".join(w["w"] for w in ln) for ln in lines))
-    open(a.只看字幕, "w").write("\n".join(out_)); raise SystemExit(f"字幕 {len(out_)} 句 → {a.只看字幕}")
+    open(a.只看字幕, "w").write("\n".join(out_)); print(f"字幕 {len(out_)} 句 → {a.只看字幕}"); raise SystemExit(0)
 ts = track("字幕", "字幕_我们的转写")
 for ln in lines:
     ln = [w for w in ln if not (w["w"] in FILL and len(ln) > 1)] or ln
@@ -328,13 +342,22 @@ _ss = sorted(ts["segments"], key=lambda x: x["target_timerange"]["start"])
 for x, y in zip(_ss, _ss[1:]):
     room = y["target_timerange"]["start"] - x["target_timerange"]["start"]
     if x["target_timerange"]["duration"] > room: x["target_timerange"]["duration"] = max(1, room)
+if square: t1, t2, subject = column, t1, t2
 for key, txt in [("标题_一级", t1), ("标题_二级", t2)]:
     tr = track(key, key); tr["segments"].append(text_seg(key, txt, 0, total))
-t3 = pj.get("标题", {}).get("三级", "")   # 标题可有第三行，样式同二级，往下错一行（行距 = 一级到二级的距离）
+t3 = subject if square else pj.get("标题", {}).get("三级", "")   # 标题可有第三行，样式同二级，往下错一行（行距 = 一级到二级的距离）
 if t3:
     tr = track("标题_二级", "标题_三级"); sg3 = text_seg("标题_二级", t3, 0, total)
     y1, y2 = TPL["样例"]["标题_一级"]["segment"]["clip"]["transform"]["y"], TPL["样例"]["标题_二级"]["segment"]["clip"]["transform"]["y"]
     sg3["clip"]["transform"]["y"] = round(y2 - (y1 - y2), 4); sg3["render_index"] = sg3.get("render_index", 0) + 1; tr["segments"].append(sg3)
+if square:
+    tr = track("字幕", "系列署名")
+    tr["segments"].append(text_seg("字幕", credit, 0, total))
+    for tr in d["tracks"]:
+        z = {"标题_一级":14001, "标题_二级":14002, "标题_三级":14003,
+             "系列署名":14572, "字幕_我们的转写":14565}.get(tr["name"])
+        if z:
+            for segment in tr["segments"]: segment["render_index"] = z
 # 主轨在最前，其余按样板的 render_index（片段里自带）
 out = json.dumps(d, ensure_ascii=False)
 os.makedirs(SHEET); open(os.path.join(SHEET, "draft_info.json"), "w").write(out)

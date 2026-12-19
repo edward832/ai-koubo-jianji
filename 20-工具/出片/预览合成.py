@@ -10,6 +10,10 @@ import argparse, json, os, subprocess, tempfile
 ap = argparse.ArgumentParser(); ap.add_argument("draft"); ap.add_argument("out"); ap.add_argument("--到", type=float); ap.add_argument("--淡入淡出", type=float, default=0, help="主轨每段声音首尾淡入淡出秒数（剪点规矩 0.03）"); ap.add_argument("--进度项目", help="项目目录：渲染百分比写进它的进度页（进度.py，）")
 a = ap.parse_args()
 d = json.load(open(os.path.join(a.draft, "draft_info.json"))); US = 1e6
+if any(t.get("name") == "B版墨绿渐变" for t in d["tracks"]):
+    from 方形B版 import main as render_square
+    render_square()
+    raise SystemExit(0)
 vids = {v["id"]: v for v in d["materials"]["videos"]}; texts = {t["id"]: t for t in d["materials"]["texts"]}
 total = d["duration"] / US if not a.到 else a.到
 main = d["tracks"][0]["segments"]

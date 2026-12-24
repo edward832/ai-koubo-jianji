@@ -6,6 +6,7 @@
 // 档位参数从 10-地基/B-roll标准.json 读。一次只渲一个项目（src/project 是共用的）。
 // 换一版重渲：设环境变量 BROLL_DIR=B-roll成品_v2（新目录，旧文件不动）
 // 规矩：已经插进草稿的文件不覆盖——目标文件已存在就跳过并提示，要重渲请换版本目录。
+import os from "node:os";
 import { bundle } from "@remotion/bundler";
 import { renderStill, renderMedia, selectComposition } from "@remotion/renderer";
 import { spawnSync } from "node:child_process"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
@@ -36,24 +37,30 @@ for (const d of [path.join(HERE, "../../10-地基/素材库/5-真实页面"), pa
 fs.copyFileSync(path.join(HERE, "../../10-地基/B-roll标准.json"), path.join(HERE, "src/地基.json"));
 fs.writeFileSync(path.join(HERE, "src/project/标题.json"), JSON.stringify(pj.标题 || { 一级: "", 二级: "" }));
 const plan = JSON.parse(fs.readFileSync(path.join(SB, "src/分镜数据.json"), "utf8"));
-const serveUrl = await bundle({ entryPoint: path.join(HERE, "src/index.ts") });
-const clean = (t) => t.replace(/[\\/:*?"<>| ·：=]+/g, "");
-for (const p of plan) {
-  if (only.length && !only.includes(p.no)) continue;
-  if (mode === "stills") {
-    const dir = path.join(SB, "定格"); fs.mkdirSync(dir, { recursive: true });
-    const composition = await selectComposition({ serveUrl, id: `P-${p.no}`, browserExecutable: CH });
-    const file = path.join(dir, `分镜_${p.no}_${p.form}_${clean(p.title)}.jpg`);
-    await renderStill({ composition, serveUrl, output: file, frame: Math.min(Math.round((p.key - p.start) * 30), composition.durationInFrames - 1), imageFormat: "jpeg", jpegQuality: 85, browserExecutable: CH });
-    console.log("ok", file);
-  } else {
-    const name = `S${p.no}_${clean(p.title)}`;
-    const dir = path.join(outputDir, name); fs.mkdirSync(dir, { recursive: true });
-    const file = p.form === "整屏" ? path.join(dir, `${name}.mp4`) : p.form === "模糊底" ? path.join(dir, `图形层_S${p.no}.mov`) : path.join(dir, `${name}.mov`);
-    if (fs.existsSync(file)) { console.log("已存在，跳过（不覆盖已用素材）", file); continue; }
-    const composition = await selectComposition({ serveUrl, id: `V-${p.no}`, browserExecutable: CH });
-    await renderMedia({ composition, serveUrl, outputLocation: file, browserExecutable: CH,
-      ...(p.form === "整屏" ? { codec: "h264", crf: 16 } : { codec: "prores", proResProfile: "4444", pixelFormat: "yuva444p10le", imageFormat: "png" }) });
-    console.log("ok", file);
+// 只回收这次调用自己创建的打包目录。画板、素材和成片都输出到项目原路径。
+const outDir = fs.mkdtempSync(path.join(os.tmpdir(), "koubo-bundle-"));
+try {
+  const serveUrl = await bundle({ entryPoint: path.join(HERE, "src/index.ts"), outDir, enableCaching: false });
+  const clean = (t) => t.replace(/[\\/:*?"<>| ·：=]+/g, "");
+  for (const p of plan) {
+    if (only.length && !only.includes(p.no)) continue;
+    if (mode === "stills") {
+      const dir = path.join(SB, "定格"); fs.mkdirSync(dir, { recursive: true });
+      const composition = await selectComposition({ serveUrl, id: `P-${p.no}`, browserExecutable: CH });
+      const file = path.join(dir, `分镜_${p.no}_${p.form}_${clean(p.title)}.jpg`);
+      await renderStill({ composition, serveUrl, output: file, frame: Math.min(Math.round((p.key - p.start) * 30), composition.durationInFrames - 1), imageFormat: "jpeg", jpegQuality: 85, browserExecutable: CH });
+      console.log("ok", file);
+    } else {
+      const name = `S${p.no}_${clean(p.title)}`;
+      const dir = path.join(outputDir, name); fs.mkdirSync(dir, { recursive: true });
+      const file = p.form === "整屏" ? path.join(dir, `${name}.mp4`) : p.form === "模糊底" ? path.join(dir, `图形层_S${p.no}.mov`) : path.join(dir, `${name}.mov`);
+      if (fs.existsSync(file)) { console.log("已存在，跳过（不覆盖已用素材）", file); continue; }
+      const composition = await selectComposition({ serveUrl, id: `V-${p.no}`, browserExecutable: CH });
+      await renderMedia({ composition, serveUrl, outputLocation: file, browserExecutable: CH,
+        ...(p.form === "整屏" ? { codec: "h264", crf: 16 } : { codec: "prores", proResProfile: "4444", pixelFormat: "yuva444p10le", imageFormat: "png" }) });
+      console.log("ok", file);
+    }
   }
+} finally {
+  rm(outDir);
 }

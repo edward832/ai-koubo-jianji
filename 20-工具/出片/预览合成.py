@@ -49,53 +49,54 @@ FD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../Remotion引擎
 HEAVY = ImageFont.truetype(os.path.join(FD, "SourceHanSansCN-Heavy.otf"), 69)
 T1 = ImageFont.truetype(os.path.join(FD, "SourceHanSansCN-Heavy.otf"), 81)
 light = os.path.join(FD, "SourceHanSansCN-Light.otf"); T2 = ImageFont.truetype(light if os.path.exists(light) else os.path.join(FD, "SourceHanSansCN-Heavy.otf"), 76)
-tmp = tempfile.mkdtemp()
-def png(name, draw_fn):
-    im = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)); draw_fn(ImageDraw.Draw(im)); f = os.path.join(tmp, name); im.save(f); return f
-def spaced(dr, x, y, txt, font, sp, **kw):
-    for ch in txt:
-        dr.text((x, y), ch, font=font, **kw); x += dr.textlength(ch, font=font) + sp
-blank = png("blank.png", lambda dr: None)
-events = []
-titles = {}
-for t in d["tracks"]:
-    if t["type"] != "text": continue
-    for s in t["segments"]:
-        st = s["target_timerange"]["start"] / US; en = st + s["target_timerange"]["duration"] / US
-        txt = json.loads(texts[s["material_id"]]["content"])["text"]
-        if t.get("name") in ("标题_一级", "标题_二级", "标题_三级"): titles[t["name"]] = txt
-        elif st < total: events.append((st, min(en, total), txt))
-events.sort()
-lst = [];  now = 0.0
-for n, (st, en, txt) in enumerate(events):
-    if st > now: lst.append((blank, st - now))
-    def f(dr, txt=txt):
-        w = dr.textlength(txt, font=HEAVY); x = (1080 - w) / 2
-        dr.text((x + 3, 1310 + 3), txt, font=HEAVY, fill=(0, 0, 0, 140))
-        dr.text((x, 1310), txt, font=HEAVY, fill=(247, 247, 247, 255), stroke_width=3, stroke_fill=(0, 0, 0, 230))
-    lst.append((png(f"s{n}.png", f), max(0.04, en - max(st, now)))); now = max(now, en)
-if now < total: lst.append((blank, total - now))
-cl = os.path.join(tmp, "subs.txt")
-open(cl, "w").write("".join(f"file '{p_}'\nduration {du:.3f}\n" for p_, du in lst) + f"file '{lst[-1][0]}'\n")
-inputs += ["-f", "concat", "-safe", "0", "-i", cl]
-fc.append(f"[{k}:v]format=yuva420p,fps=30[subs]"); fc.append(f"{cur}[subs]overlay=eof_action=pass[cs]"); cur = "[cs]"; k += 1
-def tf(dr):
-    for key, font, y, sp in (("标题_一级", T1, 190, 12.5), ("标题_二级", T2, 292, 11), ("标题_三级", T2, 394, 11)):
-        tx = titles.get(key, "")
-        spaced(dr, 77 + 2.5, y + 2.5, tx, font, sp, fill=(0, 0, 0, 140)); spaced(dr, 77, y, tx, font, sp, fill=(255, 255, 255, 255))
-tpng = png("title.png", tf)
-inputs += ["-loop", "1", "-t", f"{total + 0.1:.3f}", "-i", tpng]
-fc.append(f"[{k}:v]format=yuva420p[ttl]"); fc.append(f"{cur}[ttl]overlay=eof_action=pass[vout]"); k += 1
-cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}",
-       "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-r", "30", a.out]
-if a.进度项目:   # 读 ffmpeg 的 -progress，把渲染百分比写进进度页
-    import sys, time; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from 进度 import update
-    cmd[1:1] = ["-progress", "pipe:1", "-nostats"]; pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True); last = 0
-    update(a.进度项目, "出片", pct=0, note=os.path.basename(a.out).replace("_预览_raw.mp4", ""))
-    for ln in pr.stdout:
-        if ln.startswith("out_time_us=") and time.time() - last > 2:
-            try: update(a.进度项目, "出片", pct=int(ln.split("=")[1]) / 1e6 / total * 100); last = time.time()
-            except ValueError: pass
-    if pr.wait(): raise SystemExit(pr.returncode)
-else: subprocess.run(cmd, check=True)
-print("ok", a.out, f"{total:.2f} 秒，叠加 {k-1} 层")
+# 本次字幕图片只需保留到 ffmpeg 退出。异常退出也清理，不扫描外部目录。
+with tempfile.TemporaryDirectory(prefix="koubo-subs-") as tmp:
+    def png(name, draw_fn):
+        im = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0)); draw_fn(ImageDraw.Draw(im)); f = os.path.join(tmp, name); im.save(f); return f
+    def spaced(dr, x, y, txt, font, sp, **kw):
+        for ch in txt:
+            dr.text((x, y), ch, font=font, **kw); x += dr.textlength(ch, font=font) + sp
+    blank = png("blank.png", lambda dr: None)
+    events = []
+    titles = {}
+    for t in d["tracks"]:
+        if t["type"] != "text": continue
+        for s in t["segments"]:
+            st = s["target_timerange"]["start"] / US; en = st + s["target_timerange"]["duration"] / US
+            txt = json.loads(texts[s["material_id"]]["content"])["text"]
+            if t.get("name") in ("标题_一级", "标题_二级", "标题_三级"): titles[t["name"]] = txt
+            elif st < total: events.append((st, min(en, total), txt))
+    events.sort()
+    lst = [];  now = 0.0
+    for n, (st, en, txt) in enumerate(events):
+        if st > now: lst.append((blank, st - now))
+        def f(dr, txt=txt):
+            w = dr.textlength(txt, font=HEAVY); x = (1080 - w) / 2
+            dr.text((x + 3, 1310 + 3), txt, font=HEAVY, fill=(0, 0, 0, 140))
+            dr.text((x, 1310), txt, font=HEAVY, fill=(247, 247, 247, 255), stroke_width=3, stroke_fill=(0, 0, 0, 230))
+        lst.append((png(f"s{n}.png", f), max(0.04, en - max(st, now)))); now = max(now, en)
+    if now < total: lst.append((blank, total - now))
+    cl = os.path.join(tmp, "subs.txt")
+    open(cl, "w").write("".join(f"file '{p_}'\nduration {du:.3f}\n" for p_, du in lst) + f"file '{lst[-1][0]}'\n")
+    inputs += ["-f", "concat", "-safe", "0", "-i", cl]
+    fc.append(f"[{k}:v]format=yuva420p,fps=30[subs]"); fc.append(f"{cur}[subs]overlay=eof_action=pass[cs]"); cur = "[cs]"; k += 1
+    def tf(dr):
+        for key, font, y, sp in (("标题_一级", T1, 190, 12.5), ("标题_二级", T2, 292, 11), ("标题_三级", T2, 394, 11)):
+            tx = titles.get(key, "")
+            spaced(dr, 77 + 2.5, y + 2.5, tx, font, sp, fill=(0, 0, 0, 140)); spaced(dr, 77, y, tx, font, sp, fill=(255, 255, 255, 255))
+    tpng = png("title.png", tf)
+    inputs += ["-loop", "1", "-t", f"{total + 0.1:.3f}", "-i", tpng]
+    fc.append(f"[{k}:v]format=yuva420p[ttl]"); fc.append(f"{cur}[ttl]overlay=eof_action=pass[vout]"); k += 1
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-y", *inputs, "-filter_complex", ";".join(fc), "-map", "[vout]", "-map", "[aout]", "-t", f"{total:.3f}",
+           "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-r", "30", a.out]
+    if a.进度项目:   # 读 ffmpeg 的 -progress，把渲染百分比写进进度页
+        import sys, time; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from 进度 import update
+        cmd[1:1] = ["-progress", "pipe:1", "-nostats"]; pr = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True); last = 0
+        update(a.进度项目, "出片", pct=0, note=os.path.basename(a.out).replace("_预览_raw.mp4", ""))
+        for ln in pr.stdout:
+            if ln.startswith("out_time_us=") and time.time() - last > 2:
+                try: update(a.进度项目, "出片", pct=int(ln.split("=")[1]) / 1e6 / total * 100); last = time.time()
+                except ValueError: pass
+        if pr.wait(): raise SystemExit(pr.returncode)
+    else: subprocess.run(cmd, check=True)
+    print("ok", a.out, f"{total:.2f} 秒，叠加 {k-1} 层")
